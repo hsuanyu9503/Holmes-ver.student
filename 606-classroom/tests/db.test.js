@@ -375,3 +375,31 @@ test('signals version increases on every change (drives Realtime)', async () => 
   const d = await view({ code: r.code }, 'display');
   assert.equal(Number(d.version), v0 + 1);
 });
+
+test('projector QR: teacher toggles it in the lobby; auto-hidden when the round starts', async () => {
+  const { room, students } = await classroom23();
+  const qr = (show, key = room.teacherKey) => rpc('c606_teacher_qr', { p_code: room.code, p_key: key, p_show: show });
+  assert.equal((await view(room, 'display')).showQr, false, '預設不顯示');
+  await fails(qr(true, 'bad'), 'PT403');
+  assert.equal((await view(room, 'display')).showQr, false);
+
+  const ver0 = (await view(room, 'display')).version;
+  const tv = await qr(true);
+  assert.equal(tv.showQr, true);
+  const d = await view(room, 'display');
+  assert.equal(d.showQr, true, '大螢幕收到 showQr');
+  assert.ok(d.version > ver0, '版本號遞增 → Realtime 通知大螢幕');
+  assert.equal((await view(room, 'student', students[0].token)).showQr, true, '公開欄位，不含其他資訊');
+
+  await qr(false);
+  assert.equal((await view(room, 'display')).showQr, false, '可收起');
+
+  await qr(true);
+  await selectFirst(room, students);
+  await T(room, 'start');
+  assert.equal((await view(room, 'display')).showQr, false, '啟動身分認證時自動收起');
+  await fails(qr(true), 'PT409', /集結階段/);
+  await qr(false); // 收起永遠允許
+  await T(room, 'abort');
+  assert.equal((await view(room, 'display')).showQr, false, '回到集結仍為收起，需老師再次開啟');
+});

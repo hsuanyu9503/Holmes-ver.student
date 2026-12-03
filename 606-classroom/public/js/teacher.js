@@ -125,7 +125,7 @@ function renderGroups() {
 
 function renderPanel() {
   const v = view;
-  const pk = JSON.stringify([v.phase, v.roundNo, v.selection, v.progress, v.dice && v.dice.revealed, v.step, v.deckChoice, v.customDeck, v.accusedGroup, v.ending && v.ending.type, picked, manage, v.players && v.students.filter((s) => s.isPlayer).map((s) => s.name), v.history.length]);
+  const pk = JSON.stringify([v.showQr, v.phase, v.roundNo, v.selection, v.progress, v.dice && v.dice.revealed, v.step, v.deckChoice, v.customDeck, v.accusedGroup, v.ending && v.ending.type, picked, manage, v.players && v.students.filter((s) => s.isPlayer).map((s) => s.name), v.history.length]);
   if (pk === panelKey) return;
   panelKey = pk;
   if (v.phase !== 'guess') picked = null;
@@ -165,6 +165,8 @@ function panelLobby(v) {
     el('label', { class: 'field' }, '情報卡主題', select),
     deck && deck.words ? el('div', { class: 'words-preview' }, deck.words.join('、')) : null,
     customEditor,
+    el('button', { class: 'btn-line', id: 'qrScreenToggle', type: 'button', onclick: () => toggleScreenQr(!v.showQr) },
+      v.showQr ? '大螢幕：QR Code 顯示中（點此收起）' : '在大螢幕顯示報到 QR Code'),
     el('button', { class: 'btn-gold big-btn', id: 'startBtn', type: 'button', disabled: !ready, onclick: () => act('start') }, '啟動身分認證'),
     v.history.length ? el('div', { class: 'field' }, '過往結果', el('ol', { class: 'history' }, v.history.map((h) => el('li', {}, `第 ${h.no} 輪｜${h.deck}｜${endingShort(h.type)}`)))) : null,
   );
@@ -265,13 +267,41 @@ function confirmBox(title, text, onOk) {
     ),
   ));
 }
+/** 把報到 QR Code 顯示在大螢幕（集結畫面）或收起。啟動身分認證時資料庫會自動收起。 */
+async function toggleScreenQr(show) {
+  if (busy) return false;
+  busy = true;
+  try {
+    watcher.apply(await rpc('c606_teacher_qr', { p_code: room, p_key: key, p_show: show }));
+    return true;
+  } catch (err) {
+    toast(err.message);
+    return false;
+  } finally {
+    busy = false;
+  }
+}
+
 function showQr() {
   const url = pageUrl(`join.html?room=${room}`);
+  const screenBtn = el('button', { class: 'btn-gold', type: 'button', id: 'qrModalScreen' });
+  const hint = el('p', { class: 'qr-hint' });
+  const sync = () => {
+    const lobby = view.phase === 'lobby';
+    screenBtn.disabled = !lobby;
+    screenBtn.textContent = view.showQr ? '從大螢幕收起' : '顯示在大螢幕';
+    screenBtn.className = view.showQr ? 'btn-line' : 'btn-gold';
+    hint.textContent = !lobby ? '大螢幕只在集結階段顯示 QR Code（本輪結束、回到選人後可再開啟）。'
+      : view.showQr ? '大螢幕正在顯示這個 QR Code，啟動身分認證時會自動收起。' : '';
+  };
+  screenBtn.onclick = async () => { await toggleScreenQr(!view.showQr); sync(); };
+  sync();
   const bg = modal(el('div', { class: 'modal qr-modal' },
     el('h3', {}, '掃碼加入情報任務'),
     el('img', { src: qrDataUrl(url), alt: '學生報到 QR Code' }),
     el('div', { class: 'url' }, url.replace(/^https?:\/\//, '')),
-    el('button', { class: 'btn-line', type: 'button', onclick: () => bg.remove() }, '關閉'),
+    hint,
+    el('div', { class: 'row' }, screenBtn, el('button', { class: 'btn-line', type: 'button', onclick: () => bg.remove() }, '關閉')),
   ));
 }
 function showLinks() {

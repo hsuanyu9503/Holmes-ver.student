@@ -14,7 +14,11 @@
 
 1. 到 <https://supabase.com> 登入，按 **New project** 建立新專案（區域建議選 Tokyo 或 Singapore）。
 2. 進入專案，左側選單點 **SQL Editor** → **New query**。
-3. 打開本 repo 的 `606-classroom/supabase/migrations/20261115000000_c606_classroom.sql`，**全部複製貼上**，按 **Run**。看到 `Success. No rows returned` 就完成了。這個檔案可以重複執行。
+3. 依檔名順序，把 `606-classroom/supabase/migrations/` 裡的每個 `.sql` 檔**全部複製貼上**，按 **Run**。看到 `Success. No rows returned` 就完成了。每個檔案都可以重複執行。
+   - `20261115000000_c606_classroom.sql`：資料表、遊戲規則、權限、即時同步
+   - `20261202000000_c606_projector_qr.sql`：大螢幕顯示報到 QR Code
+
+   > **已經建好後端的專案**：只要再執行 `20261202000000_c606_projector_qr.sql` 這一個檔案。
 4. （建議）設定教師通行碼，避免陌生人建立課堂。在 SQL Editor 執行：
    ```sql
    insert into c606_private.settings (key, value) values ('teacher_passcode', '自訂通行碼')
@@ -75,7 +79,7 @@ QR Code 預設使用目前網址產生。若網站有自訂網域，可在 `conf
 
 ## 4. 一輪課堂流程
 
-1. **報到**：學生掃碼 → 姓名、第 1～6 組 → 「加入情報任務」→ 等待畫面。大螢幕只顯示即時人數（教師與投影不計入，學生重整不重複計入）。
+1. **報到**：學生掃碼 → 姓名、第 1～6 組 → 「加入情報任務」→ 等待畫面。大螢幕顯示即時人數（教師與投影不計入，學生重整不重複計入）。老師在控制台按「QR Code」→「顯示在大螢幕」（或選人面板的「在大螢幕顯示報到 QR Code」），集結畫面左側就會放大顯示報到 QR Code 與網址，右側仍是即時人數，全班可直接掃投影幕。再按一次可收起；按「啟動身分認證」時會自動收起。
 2. **選人**：教師平板依組別列出學生（綠點表示在線），每組點一人，六組都選好才能「啟動身分認證」。可選情報卡主題（自動輪替、10 組內建、或自訂九個詞語）。
 3. **身分認證**：資料庫在六名玩家中隨機分配 5 名情報員與 1 名臥底，其餘為局內人。全班平板顯示卡背，點卡即翻牌並算確認。教師平板顯示「玩家已翻牌 x／6」，局內人翻牌另計、不影響進度。
 4. **擲骰**：六名玩家都翻牌後才能擲骰。藍骰 1～6、紅骰 1／1／2／2／3／3，由資料庫產生並查對照表。大螢幕跳動約 2.6 秒後定格；動畫結束後資料庫才放行代碼。
@@ -125,7 +129,7 @@ QR Code 預設使用目前網址產生。若網站有自訂網域，可在 `conf
 | `c606_private.round_roles` | 每位學生本輪身分與翻牌時間 | ✗ |
 | `c606_private.decks`／`settings` | 內建主題／教師通行碼 | ✗ |
 | `public.c606_signals` | 房間碼＋版本號（Realtime 通知用，不含任何名單或代碼） | 只能讀 |
-| `public.c606_*()` 函式 | `create_room`、`room_exists`、`requires_passcode`、`join`、`flip`、`view`、`teacher` | 可呼叫 |
+| `public.c606_*()` 函式 | `create_room`、`room_exists`、`requires_passcode`、`join`、`flip`、`view`、`teacher`、`teacher_qr` | 可呼叫 |
 
 `c606_teacher` 的操作：`select`、`deck`、`start`、`roll`、`publish`、`step`、`accuse`、`tie`、`guess`、`next`、`abort`、`remove`、`unlock`。
 
@@ -163,7 +167,7 @@ npm install
 npx supabase start
 ```
 
-**資料庫測試**（15 項：骰子機率、對照表、報到去重、角色數量、翻牌門檻、各端資料不外洩、四種結局、下一輪換人、重新連線、主題、Realtime 版本號）：
+**資料庫測試**（16 項，含大螢幕 QR Code 開關：骰子機率、對照表、報到去重、角色數量、翻牌門檻、各端資料不外洩、四種結局、下一輪換人、重新連線、主題、Realtime 版本號）：
 ```bash
 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm test
 ```
