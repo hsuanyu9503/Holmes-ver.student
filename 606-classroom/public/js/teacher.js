@@ -10,6 +10,7 @@ let manage = false;
 let picked = null; // 最後一猜：老師點選的詞語
 let busy = false;
 let watcher = null;
+let qrModalSync = null; // 已開啟的 QR Code 對話框的同步函式；關閉時清為 null
 let online = new Set();
 const draft = { title: '', words: Array(9).fill('') };
 
@@ -40,7 +41,7 @@ function init() {
   watcher = watchRoom(room, {
     as: 'teacher',
     cred: key,
-    onState: (v) => { view = v; render(); },
+    onState: (v) => { view = v; render(); qrModalSync?.(); },
     onPresence: (ids) => { online = ids; if (view) { renderGroups(); renderBar(); } },
     onGone: (e) => {
       app.replaceChildren(el('main', { class: 'card-p', style: { maxWidth: '560px', margin: '12vh auto' } },
@@ -50,9 +51,15 @@ function init() {
   });
 }
 
+/** 送出中的操作期間鎖住 QR Code 對話框按鈕，完成後依最新狀態恢復 */
+function setBusy(b) {
+  busy = b;
+  qrModalSync?.();
+}
+
 async function act(action, payload = {}) {
   if (busy) return;
-  busy = true;
+  setBusy(true);
   try {
     watcher.apply(await rpc('c606_teacher', { p_code: room, p_key: key, p_action: action, p_payload: payload }));
     return true;
@@ -60,7 +67,7 @@ async function act(action, payload = {}) {
     toast(err.message);
     return false;
   } finally {
-    busy = false;
+    setBusy(false);
   }
 }
 
@@ -125,7 +132,7 @@ function renderGroups() {
 
 function renderPanel() {
   const v = view;
-  const pk = JSON.stringify([v.phase, v.roundNo, v.selection, v.progress, v.dice && v.dice.revealed, v.step, v.deckChoice, v.customDeck, v.accusedGroup, v.ending && v.ending.type, picked, manage, v.players && v.students.filter((s) => s.isPlayer).map((s) => s.name), v.history.length]);
+  const pk = JSON.stringify([v.showQr, v.phase, v.roundNo, v.selection, v.progress, v.dice && v.dice.revealed, v.step, v.deckChoice, v.customDeck, v.accusedGroup, v.ending && v.ending.type, picked, manage, v.players && v.students.filter((s) => s.isPlayer).map((s) => s.name), v.history.length]);
   if (pk === panelKey) return;
   panelKey = pk;
   if (v.phase !== 'guess') picked = null;
@@ -165,6 +172,8 @@ function panelLobby(v) {
     el('label', { class: 'field' }, '情報卡主題', select),
     deck && deck.words ? el('div', { class: 'words-preview' }, deck.words.join('、')) : null,
     customEditor,
+    el('button', { class: 'btn-line', id: 'qrScreenToggle', type: 'button', onclick: () => toggleScreenQr(!v.showQr) },
+      v.showQr ? '大螢幕：QR Code 顯示中（點此收起）' : '在大螢幕顯示報到 QR Code'),
     el('button', { class: 'btn-gold big-btn', id: 'startBtn', type: 'button', disabled: !ready, onclick: () => act('start') }, '啟動身分認證'),
     v.history.length ? el('div', { class: 'field' }, '過往結果', el('ol', { class: 'history' }, v.history.map((h) => el('li', {}, `第 ${h.no} 輪｜${h.deck}｜${endingShort(h.type)}`)))) : null,
   );
@@ -251,8 +260,17 @@ function panelEnding(v) {
 }
 
 // ─────────────── 對話框 ───────────────
-function modal(content) {
-  const bg = el('div', { class: 'modal-bg', onclick: (e) => e.target === bg && bg.remove() }, content);
+/** onClose：對話框以任何方式（背景、按鈕）關閉時呼叫一次。回傳的 bg.close() 用來關閉。 */
+function modal(content, onClose) {
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    bg.remove();
+    onClose?.();
+  };
+  const bg = el('div', { class: 'modal-bg', onclick: (e) => e.target === bg && close() }, content);
+  bg.close = close;
   document.body.append(bg);
   return bg;
 }
@@ -260,19 +278,57 @@ function confirmBox(title, text, onOk) {
   const bg = modal(el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
     el('h3', {}, title), el('p', {}, text),
     el('div', { class: 'row' },
-      el('button', { class: 'btn-line', type: 'button', onclick: () => bg.remove() }, '取消'),
-      el('button', { class: 'btn-gold', type: 'button', id: 'confirmOk', onclick: () => { bg.remove(); onOk(); } }, '確認'),
+      el('button', { class: 'btn-line', type: 'button', onclick: () => bg.close() }, '取消'),
+      el('button', { class: 'btn-gold', type: 'button', id: 'confirmOk', onclick: () => { bg.close(); onOk(); } }, '確認'),
     ),
   ));
 }
+/** 把報到 QR Code 顯示在大螢幕（集結畫面）或收起。啟動身分認證時資料庫會自動收起。 */
+async function toggleScreenQr(show) {
+  if (busy) return false;
+  setBusy(true);
+  try {
+    watcher.apply(await rpc('c606_teacher_qr', { p_code: room, p_key: key, p_show: show }));
+    return true;
+  } catch (err) {
+    toast(err.message);
+    return false;
+  } finally {
+    setBusy(false);
+  }
+}
+
 function showQr() {
+  // 同一時間只保留一個 QR Code 對話框
+  document.querySelector('.qr-modal')?.closest('.modal-bg')?.close?.();
   const url = pageUrl(`join.html?room=${room}`);
-  const bg = modal(el('div', { class: 'modal qr-modal' },
+  const screenBtn = el('button', { class: 'btn-gold', type: 'button', id: 'qrModalScreen' });
+  const hint = el('p', { class: 'qr-hint' });
+  // 按鈕目前標示的目標（true＝顯示、false＝收起）；點擊時送出這個值，而非重新讀取最新狀態再反轉
+  let target = null;
+  const sync = () => {
+    if (!bg.isConnected) { if (qrModalSync === sync) qrModalSync = null; return; }
+    const lobby = view.phase === 'lobby';
+    const shown = !!view.showQr;
+    target = lobby ? !shown : null;
+    screenBtn.disabled = !lobby || busy;
+    screenBtn.textContent = shown && lobby ? '從大螢幕收起' : '顯示在大螢幕';
+    screenBtn.className = shown && lobby ? 'btn-line' : 'btn-gold';
+    screenBtn.dataset.target = target === null ? '' : target ? 'show' : 'hide';
+    screenBtn.setAttribute('aria-busy', String(busy));
+    hint.textContent = !lobby ? '大螢幕只在集結階段顯示 QR Code（本輪結束、回到選人後可再開啟）。'
+      : shown ? '大螢幕正在顯示這個 QR Code，啟動身分認證時會自動收起。' : '';
+  };
+  screenBtn.onclick = () => { if (target !== null && !busy) toggleScreenQr(target); };
+  const bg = modal(el('div', { class: 'modal qr-modal', role: 'dialog', 'aria-modal': 'true' },
     el('h3', {}, '掃碼加入情報任務'),
     el('img', { src: qrDataUrl(url), alt: '學生報到 QR Code' }),
     el('div', { class: 'url' }, url.replace(/^https?:\/\//, '')),
-    el('button', { class: 'btn-line', type: 'button', onclick: () => bg.remove() }, '關閉'),
-  ));
+    hint,
+    el('div', { class: 'row' }, screenBtn, el('button', { class: 'btn-line', type: 'button', id: 'qrModalClose', onclick: () => bg.close() }, '關閉')),
+  ), () => { if (qrModalSync === sync) qrModalSync = null; });
+  qrModalSync = sync;
+  sync();
 }
 function showLinks() {
   const screenUrl = pageUrl(`screen.html?room=${room}`);
@@ -286,7 +342,7 @@ function showLinks() {
     ),
     el('div', { class: 'row' },
       el('a', { class: 'btn-line', href: screenUrl, target: '_blank', rel: 'noopener' }, '在新分頁開啟'),
-      el('button', { class: 'btn-gold', type: 'button', onclick: () => bg.remove() }, '關閉'),
+      el('button', { class: 'btn-gold', type: 'button', onclick: () => bg.close() }, '關閉'),
     ),
   ));
 }

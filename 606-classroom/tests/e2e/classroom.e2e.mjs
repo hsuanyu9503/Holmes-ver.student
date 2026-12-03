@@ -124,6 +124,29 @@ try {
   await shot(screen, '03-screen-lobby-23');
   await teacher.waitForFunction(() => document.querySelector('#count b')?.textContent === '23');
 
+  // ── 老師把報到 QR Code 投到大螢幕（集結畫面）──
+  assert.equal(await screen.locator('.qr-card').count(), 0, '預設大螢幕不顯示 QR Code');
+  await teacher.click('text=QR Code');
+  await teacher.waitForSelector('#qrModalScreen');
+  assert.equal((await teacher.textContent('#qrModalScreen')).trim(), '顯示在大螢幕');
+  await teacher.click('#qrModalScreen');
+  await screen.waitForSelector('.qr-card img', { timeout: 4000 });
+  const joinUrl = `${BASE}/join.html?room=${code}`;
+  assert.equal((await screen.textContent('.qr-url')).trim(), joinUrl.replace(/^https?:\/\//, ''));
+  // QR 圖片內容 = 學生報到網址（用同一個產生器重新編碼比對）
+  const sameQr = await screen.evaluate((u) => {
+    const q = window.qrcode(0, 'M'); q.addData(u); q.make();
+    return document.querySelector('.qr-card img').src === q.createDataURL(10, 2);
+  }, joinUrl);
+  assert.ok(sameQr, '大螢幕 QR Code 編碼的是學生報到網址');
+  assert.equal((await screen.textContent('.count .num')).trim(), '23', 'QR 旁仍顯示即時人數');
+  assert.equal((await teacher.textContent('#qrModalScreen')).trim(), '從大螢幕收起');
+  await shot(screen, '03b-screen-lobby-qr');
+  await shot(teacher, '03c-teacher-qr-modal');
+  await teacher.click('.qr-modal .btn-line:has-text("關閉")');
+  assert.match(await teacher.textContent('#qrScreenToggle'), /顯示中/);
+  log('大螢幕顯示報到 QR Code（與學生報到網址一致）＋即時人數 ✓');
+
   // Realtime：學生報到後大螢幕應在 2 秒內更新（備援輪詢在連上 Realtime 後為 15 秒一次）
   assert.equal(await screen.textContent('.conn'), '已連線', 'display subscribed to Supabase Realtime');
   const t0 = Date.now();
@@ -162,6 +185,7 @@ try {
     if (shotPrefix) await shot(teacher, `${shotPrefix}-teacher-select`);
     await teacher.click('#startBtn');
     await screen.waitForSelector('.auth-plaque');
+    assert.equal(await screen.locator('.qr-card').count(), 0, '啟動身分認證後大螢幕不再顯示 QR Code');
     if (shotPrefix) await screen.waitForTimeout(1600), await shot(screen, `${shotPrefix}-screen-auth`);
     for (const t of tablets) await t.page.waitForSelector('.flipcard:not(.flipped)');
     if (shotPrefix) await shot(tablets[0].page, `${shotPrefix}-student-cardback`);

@@ -1,4 +1,4 @@
-import { el, qs, watchRoom, configured, configMissing, roomFromUrl, pad2, crest, clock, boardEl, endingArtEl, endingRevealEl } from './common.js';
+import { el, qs, watchRoom, configured, configMissing, pageUrl, qrDataUrl, roomFromUrl, pad2, crest, clock, boardEl, endingArtEl, endingRevealEl } from './common.js';
 
 const app = qs('#app');
 const room = roomFromUrl();
@@ -25,7 +25,7 @@ const top = () => el('div', { class: 'd-top' }, crest(), el('div', { class: 'pla
 
 function render(v) {
   const scr = { lobby: 'lobby', identity: 'identity', dice: 'dice', card: 'board', guess: 'board', ending: 'ending' }[v.phase] || 'lobby';
-  const key = `${scr}:${v.roundNo}:${v.phase}:${v.dice ? v.dice.rolledAt : ''}`;
+  const key = `${scr}:${v.roundNo}:${v.phase}:${v.dice ? v.dice.rolledAt : ''}:${scr === 'lobby' && v.showQr ? 'qr' : ''}`;
   document.body.classList.toggle('lobby', scr === 'lobby');
   if (key !== screenKey) {
     screenKey = key;
@@ -37,9 +37,24 @@ function render(v) {
 }
 
 function buildLobby(v) {
-  return el('main', { class: 'd-screen' },
+  const count = el('div', { class: 'count', 'aria-live': 'polite' }, el('span', { class: 'num', 'data-n': v.count }, v.count), el('span', { class: 'unit' }, '人'));
+  if (!v.showQr) {
+    return el('main', { class: 'd-screen' }, el('div', { class: 'lobby-title rule-title' }, '606 情報局｜任務集結中'), count);
+  }
+  // 老師開啟「顯示在大螢幕」：左側報到 QR Code，右側即時人數
+  const url = pageUrl(`join.html?room=${v.code}`);
+  return el('main', { class: 'd-screen lobby-qr' },
     el('div', { class: 'lobby-title rule-title' }, '606 情報局｜任務集結中'),
-    el('div', { class: 'count', 'aria-live': 'polite' }, el('span', { class: 'num', 'data-n': v.count }, v.count), el('span', { class: 'unit' }, '人')),
+    el('div', { class: 'lobby-qr-row' },
+      el('figure', { class: 'qr-panel' },
+        el('div', { class: 'qr-card' }, el('img', { src: qrDataUrl(url), alt: '學生報到 QR Code' })),
+        el('figcaption', {},
+          el('div', { class: 'qr-caption' }, '掃描 QR Code，加入情報任務'),
+          el('div', { class: 'qr-url' }, url.replace(/^https?:\/\//, '')),
+        ),
+      ),
+      el('div', { class: 'lobby-count' }, el('div', { class: 'count-cap' }, '已報到'), count),
+    ),
   );
 }
 function patchCount(n) {
