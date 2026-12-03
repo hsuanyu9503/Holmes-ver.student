@@ -182,6 +182,11 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<supabase start 顯示的 
 SUPABASE_URL=… SUPABASE_ANON_KEY=… DATABASE_URL=… npm run test:e2e:spy -- ./screenshots
 ```
 
+**雙教師裝置 QR Code 對話框同步測試**（A 平板開著 QR Code 對話框，B 裝置開啟／收起投影 QR、啟動身分認證、作廢本輪，A 的按鈕文字、停用狀態與說明即時跟著更新；關閉重開後仍可同步與操作）：
+```bash
+SUPABASE_URL=… SUPABASE_ANON_KEY=… DATABASE_URL=… npm run test:e2e:qr -- ./screenshots
+```
+
 測試會建立測試用課堂，請**不要**對正式上課用的 Supabase 專案執行。
 
 ## 7. 素材對照
